@@ -1,3 +1,4 @@
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,13 +13,14 @@ import androidx.compose.ui.unit.dp
 
 data class SongRequest(
     val user: String,
-    val song: String
+    val song: String,
+    val duration: Int,
+    val priority: Boolean = false
 )
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         setContent {
             MaterialTheme {
                 MusicApp()
@@ -34,8 +36,93 @@ fun MusicApp() {
     }
 
     var username by remember { mutableStateOf("") }
-    var songName by remember { mutableStateOf("") }
-    var currentSong by remember { mutableStateOf("Sin canción") }
+    var comment by remember { mutableStateOf("") }
+    var duration by remember { mutableStateOf("180") }
+    var currentSong by remember {
+        mutableStateOf("Sin canción")
+    }
+    var message by remember { mutableStateOf("") }
+
+    fun addRequest() {
+        val seconds = duration.toIntOrNull()
+
+        if (username.isBlank()) {
+            message = "Escribe el nombre del espectador."
+            return
+        }
+
+        if (seconds == null || seconds < 1) {
+            message = "Duración no válida."
+            return
+        }
+
+        if (seconds > 300) {
+            message = "Canción rechazada: supera los 5 minutos."
+            return
+        }
+
+        if (!comment.startsWith("!song ", ignoreCase = true)) {
+            message = "Usa: !song Título - Artista"
+            return
+        }
+
+        val song = comment.substringAfter("!song").trim()
+
+        if (!song.contains(" - ") || song.endsWith(" - ")) {
+            message = "Escribe título y artista."
+            return
+        }
+
+        if (requests.any {
+                it.user.equals(username.trim(), true) &&
+                it.song.equals(song, true)
+            }) {
+            message = "Esta solicitud ya está registrada."
+            return
+        }
+
+        requests.add(
+            SongRequest(
+                user = username.trim(),
+                song = song,
+                duration = seconds
+            )
+        )
+
+        message = "¡Solicitud agregada correctamente!"
+        username = ""
+        comment = ""
+        duration = "180"
+    }
+
+    fun prioritizeSong(user: String) {
+        val index = requests.indexOfLast {
+            it.user.equals(user, true)
+        }
+
+        if (index < 0) return
+
+        val song = requests.removeAt(index)
+
+        if (song.priority) {
+            requests.add(index.coerceAtMost(requests.size), song)
+        } else {
+            val prioritized = song.copy(priority = true)
+            val firstNormal = requests.indexOfFirst {
+                !it.priority
+            }
+
+            val position = if (firstNormal < 0) {
+                requests.size
+            } else {
+                firstNormal
+            }
+
+            requests.add(position, prioritized)
+        }
+
+        message = "🌹 Canción priorizada: ${song.user}"
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -47,85 +134,76 @@ fun MusicApp() {
                 .padding(20.dp)
         ) {
             Text(
-                text = "LIVE MUSIC",
+                "LIVE MUSIC",
                 style = MaterialTheme.typography.headlineLarge
             )
 
-            Text(
-                text = "Música de tus seguidores",
-                style = MaterialTheme.typography.titleMedium
-            )
+            Text("Administrador de canciones TikTok LIVE")
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
 
-            Text("REPRODUCIENDO AHORA")
-
-            Card(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp)
-                ) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("REPRODUCIENDO AHORA")
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        text = currentSong,
+                        currentSong,
                         style = MaterialTheme.typography.titleLarge
                     )
-                    Text("Canción actual")
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(Modifier.height(20.dp))
 
             Text("SOLICITAR CANCIÓN")
 
             OutlinedTextField(
                 value = username,
                 onValueChange = { username = it },
-                label = { Text("Nombre del seguidor") },
+                label = { Text("Nombre del espectador") },
                 modifier = Modifier.fillMaxWidth()
             )
 
             OutlinedTextField(
-                value = songName,
-                onValueChange = { songName = it },
-                label = { Text("Nombre de la canción") },
+                value = comment,
+                onValueChange = { comment = it },
+                label = { Text("Comentario !song Título - Artista") },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = duration,
+                onValueChange = { duration = it },
+                label = { Text("Duración en segundos") },
                 modifier = Modifier.fillMaxWidth()
             )
 
             Button(
-                onClick = {
-                    if (username.isNotBlank() &&
-                        songName.isNotBlank()
-                    ) {
-                        requests.add(
-                            SongRequest(username, songName)
-                        )
-                        username = ""
-                        songName = ""
-                    }
-                },
+                onClick = { addRequest() },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("AGREGAR CANCIÓN")
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Text(message)
+
+            Spacer(Modifier.height(16.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     "LISTA DE ESPERA",
                     style = MaterialTheme.typography.titleMedium
                 )
-
                 Text("${requests.size} canciones")
             }
 
             LazyColumn(
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
             ) {
                 itemsIndexed(requests) { index, request ->
                     Card(
@@ -133,27 +211,52 @@ fun MusicApp() {
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(request.song)
-                                Text(
-                                    "Pedido por: ${request.user}",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
+                        Column(Modifier.padding(12.dp)) {
+                            Text(
+                                if (request.priority) "🌹 PRIORIDAD" 
+                                else "SOLICITUD NORMAL"
+                            )
 
-                            TextButton(
-                                onClick = {
-                                    currentSong = request.song
-                                    requests.removeAt(index)
-                                }
+                            Text(
+                                request.song,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+
+                            Text("Pedido por: ${request.user}")
+                            Text("Duración: ${request.duration} segundos")
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("REPRODUCIR")
+                                Button(
+                                    onClick = {
+                                        currentSong = request.song
+                                        requests.removeAt(index)
+                                        message = "Reproduciendo: ${request.song}"
+                                    }
+                                ) {
+                                    Text("REPRODUCIR")
+                                }
+
+                                Spacer(Modifier.width(8.dp))
+
+                                OutlinedButton(
+                                    onClick = {
+                                        prioritizeSong(request.user)
+                                    }
+                                ) {
+                                    Text("🌹 Rosa")
+                                }
+
+                                Spacer(Modifier.width(8.dp))
+
+                                TextButton(
+                                    onClick = {
+                                        requests.removeAt(index)
+                                    }
+                                ) {
+                                    Text("Eliminar")
+                                }
                             }
                         }
                     }
